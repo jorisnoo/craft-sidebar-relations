@@ -65,7 +65,7 @@ Each source in the array accepts the following keys:
 
 In the example above, the "Articles" section in the sidebar would get nested items for each entry in the "Categories" section. Clicking a nested item filters the article list to only show articles related to that category.
 
-The module runs on the full entries index, not in element-picker dialogs. Each site gets its own labels from live entries by default; Craft’s site and section permissions and peer-entry restrictions apply. Children keep the parent section’s filters, New entry menu, sort order, and structure settings. Title queries use Craft’s invalidatable element-query cache.
+The module runs on the full entries index, not in element-picker dialogs. Each site gets its own labels from live entries by default; Craft’s site and section permissions and peer-entry restrictions apply. Nested items keep the section’s filters and New entry menu. They inherit the section’s default sort order, including changes saved in **Customize sources**. In Structure sections, you can view the hierarchy, but a filter can hide a parent entry. To reorder entries, open the full section. Title queries use Craft’s invalidatable element-query cache.
 
 Several items can target the same section. Their children are appended in configuration order; repeated matches appear only once per site. A plain array with a `sources` key (including Craft’s multi-environment format) also works. Invalid items are skipped with a Craft log warning. Filters cannot override the configured relation section, site scope, or permissions.
 

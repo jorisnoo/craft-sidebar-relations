@@ -14,6 +14,7 @@ $sources = [
     $categories,
     $categories,
     ['section' => 'articles', 'relation' => 'authors'],
+    ['section' => 'authors', 'relation' => 'categories'],
 ];
 
 return match (getenv('SIDEBAR_CONFIG')) {

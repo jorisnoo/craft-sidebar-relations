@@ -5,13 +5,16 @@ use craft\elements\db\EntryQuery;
 use craft\elements\Entry;
 use craft\elements\User;
 use craft\enums\PropagationMethod;
+use craft\events\DefineSourceSortOptionsEvent;
 use craft\events\RegisterElementSourcesEvent;
 use craft\fieldlayoutelements\TitleField;
+use craft\helpers\ElementHelper;
 use craft\models\EntryType;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
 use craft\models\Site;
 use craft\services\ElementSources;
+use craft\web\View;
 use Noo\CraftSidebarRelations\SidebarRelations;
 use yii\base\Event;
 
@@ -19,6 +22,31 @@ function expectValue(bool $condition, string $message): void
 {
     if (! $condition) {
         throw new RuntimeException($message);
+    }
+}
+
+function checkSidebarSort(string $sectionKey, string $childKey, array $expected): void
+{
+    $html = Craft::$app->getView()->renderTemplate('_elements/sources', [
+        'elementType' => Entry::class,
+        'sources' => [ElementHelper::findSource(Entry::class, $sectionKey)],
+    ], View::TEMPLATE_MODE_CP);
+    $document = new DOMDocument;
+    $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+    $links = [];
+    foreach ($document->getElementsByTagName('a') as $link) {
+        $links[$link->getAttribute('data-key')] = $link;
+    }
+    $path = $sectionKey.'/'.$childKey;
+    $child = $links[$path];
+    expectValue(json_decode($child->getAttribute('data-default-sort'), true) === $expected, "Wrong nested sort for $sectionKey");
+    // Craft rejects a default that isn't in the link's available sort options.
+    $baseOptions = json_decode($child->getAttribute('data-base-sort-opts'), true);
+    $extraOptions = Craft::$app->getElementSources()->getSourceSortOptions(Entry::class, $path);
+    $attributes = array_merge(array_column($baseOptions ?? [], 'attr'), array_column($extraOptions, 'attribute'));
+    expectValue(in_array($expected[0], $attributes, true), "Missing sort option for $sectionKey");
+    if (isset($links[$sectionKey.'/extension'])) {
+        expectValue(! $links[$sectionKey.'/extension']->hasAttribute('data-default-sort'), 'Changed another extension’s sort');
     }
 }
 
@@ -91,8 +119,12 @@ if ($mode === 'editor') {
     expectValue($identity && $identity->can("viewEntries:$categories->uid") && ! $identity->can("viewPeerEntries:$categories->uid"), 'Editor fixture must be allowed to view only their own categories');
 }
 $key = 'section:'.$entries->getSectionByHandle('articles')->uid;
-Event::on(Entry::class, Entry::EVENT_REGISTER_SOURCES, function (RegisterElementSourcesEvent $event) use ($key) {
+$channelKey = 'section:'.$entries->getSectionByHandle('authors')->uid;
+Event::on(Entry::class, Entry::EVENT_REGISTER_SOURCES, function (RegisterElementSourcesEvent $event) use ($key, $channelKey) {
     foreach ($event->sources as &$source) {
+        if (($source['key'] ?? null) === $channelKey) {
+            $source['defaultSort'] = ['title', 'desc'];
+        }
         if (($source['key'] ?? null) === $key) {
             $source['nested'][] = ['key' => 'extension', 'label' => 'Existing child'];
             $source['criteria']['archived'] = false;
@@ -131,7 +163,7 @@ if ($mode === 'guest') {
     $labels = array_column($children, 'label');
     expectValue($expected === $labels, 'Unexpected nested labels for '.$mode.': '.json_encode($labels));
     foreach ($children as $child) {
-        foreach (['data', 'defaultSort', 'structureId', 'structureEditable'] as $attribute) {
+        foreach (['data', 'structureId'] as $attribute) {
             expectValue($parent[$attribute] === $child[$attribute], "Lost parent $attribute");
         }
         $id = $child['criteria']['relatedTo'];
@@ -144,6 +176,33 @@ if ($mode === 'guest') {
     }
     if ($mode === 'admin') {
         expectValue(in_array(100, $limits, true), 'Default query limit missing');
+        // A filtered list can show Overview and both guides but omit their real parent, Guides.
+        expectValue(! empty(ElementHelper::findSource(Entry::class, $key)['structureEditable']), 'Full structure should allow admin reordering');
+        foreach ($children as $child) {
+            $filtered = ElementHelper::findSource(Entry::class, $key.'/'.$child['key']);
+            expectValue(isset($filtered['structureId']) && empty($filtered['structureEditable']), 'Filtered structure must show hierarchy without allowing moves');
+        }
+        $childKey = $children[0]['key'];
+        checkSidebarSort($channelKey, $childKey, ['title', 'desc']);
+        $sources = $app->getElementSources();
+        $sources->saveSources(Entry::class, [
+            ['key' => $key, 'defaultSort' => ['title', 'desc']],
+            ['key' => $channelKey, 'defaultSort' => ['postDate', 'desc']],
+        ]);
+        $sources->refreshSources();
+        checkSidebarSort($key, $childKey, ['title', 'desc']);
+        checkSidebarSort($channelKey, $childKey, ['postDate', 'desc']);
+
+        // Craft loads section-specific options separately and uses them again to order the query.
+        $sources->on(ElementSources::EVENT_DEFINE_SOURCE_SORT_OPTIONS, function (DefineSourceSortOptionsEvent $event) use ($key) {
+            if ($event->source === $key) {
+                $event->sortOptions[] = ['label' => 'Heading', 'attribute' => 'heading', 'orderBy' => 'title'];
+            }
+        });
+        $sources->saveSources(Entry::class, [['key' => $key, 'defaultSort' => ['heading', 'asc']]]);
+        $sources->refreshSources();
+        checkSidebarSort($key, $childKey, ['heading', 'asc']);
+        expectValue(! isset($sources->getSourceSortOptions(Entry::class, $key.'/extension')['heading']), 'Changed another extension’s options');
         $entry = Entry::find()->id($children[0]['criteria']['relatedTo'])->one();
         $entry->title = 'A changed category';
         expectValue($elements->saveElement($entry), 'Cannot update cached relation');
