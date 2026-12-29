@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.1] - 2026-12-30
+
+### Fixed
+
+- Entries can no longer be dragged to a new position in a filtered sidebar list, where a move could place a page under the wrong parent. Reorder them in the full section list instead.
+- Filtered sidebar lists now follow the default sort order set for the section in "Customize sources".
+
 ## [1.1.0] - 2026-11-19
 
 - Preserve the parent section’s permissions, filters, New entry action, sorting and structure settings when selecting nested entries.
