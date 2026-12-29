@@ -132,7 +132,7 @@ if ($mode === 'guest') {
     $labels = array_column($children, 'label');
     expectValue($expected === $labels, 'Unexpected nested labels for '.$mode.': '.json_encode($labels));
     foreach ($children as $child) {
-        foreach (['data', 'defaultSort', 'structureId'] as $attribute) {
+        foreach (['data', 'structureId'] as $attribute) {
             expectValue($parent[$attribute] === $child[$attribute], "Lost parent $attribute");
         }
         $id = $child['criteria']['relatedTo'];
@@ -150,6 +150,20 @@ if ($mode === 'guest') {
         foreach ($children as $child) {
             $filtered = ElementHelper::findSource(Entry::class, $key.'/'.$child['key']);
             expectValue(isset($filtered['structureId']) && empty($filtered['structureEditable']), 'Filtered structure must show hierarchy without allowing moves');
+        }
+        $channelKey = 'section:'.$entries->getSectionByHandle('authors')->uid;
+        $sources = $app->getElementSources();
+        $sources->saveSources(Entry::class, [
+            ['key' => $key, 'defaultSort' => ['title', 'asc']],
+            ['key' => $channelKey, 'defaultSort' => ['title', 'asc']],
+        ]);
+        $sources->refreshSources();
+        foreach ([$channelKey, $key] as $sectionKey) {
+            $sectionSource = ElementHelper::findSource(Entry::class, $sectionKey);
+            expectValue($sectionSource['defaultSort'] === ['title', 'asc'], 'Custom section sort was not applied');
+            // Craft reads the section default when the nested link has no sort of its own.
+            $categorySource = ElementHelper::findSource(Entry::class, $sectionKey.'/'.$children[0]['key']);
+            expectValue($categorySource && ! isset($categorySource['defaultSort']), 'Nested category overrides the section sort: '.json_encode($categorySource['defaultSort'] ?? null));
         }
         $entry = Entry::find()->id($children[0]['criteria']['relatedTo'])->one();
         $entry->title = 'A changed category';

@@ -77,7 +77,8 @@ class SidebarRelations extends Module
                 $siteIds = array_intersect(Craft::$app->getSites()->getEditableSiteIds(), $parent['sites'] ?? $section->getSiteIds(), $relation->getSiteIds());
                 $nested = [];
                 $seen = array_fill_keys(array_column($parent['nested'] ?? [], 'key'), true);
-                $metadata = array_intersect_key($parent, array_flip(['data', 'defaultSort', 'structureId']));
+                // Craft applies saved sorts later. Filtered trees may omit parents needed for safe moves.
+                $metadata = array_intersect_key($parent, array_flip(['data', 'structureId']));
                 $multiSite = Craft::$app->getIsMultiSite();
                 foreach ($siteIds as $siteId) {
                     foreach ($this->relationTitles($relation->id, $siteId, $where, $limit) as $id => $title) {
