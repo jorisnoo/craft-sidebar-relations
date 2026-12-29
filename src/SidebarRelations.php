@@ -4,7 +4,9 @@ namespace Noo\CraftSidebarRelations;
 
 use Craft;
 use craft\elements\Entry;
+use craft\events\DefineSourceSortOptionsEvent;
 use craft\events\RegisterElementSourcesEvent;
+use craft\helpers\ElementHelper;
 use craft\services\ElementSources;
 use InvalidArgumentException;
 use Noo\CraftSidebarRelations\config\SidebarRelationsConfig;
@@ -30,7 +32,49 @@ class SidebarRelations extends Module
                     $this->addNestedSources($event);
                 }
             );
+
+            Craft::$app->getView()->hook('cp.elements.sources', function (array &$context) {
+                $this->applySectionSorts($context);
+            });
+
+            // Craft looks up field sorts by the full nested path, which isn't a section key.
+            $sources = Craft::$app->getElementSources();
+            $sources->on(ElementSources::EVENT_DEFINE_SOURCE_SORT_OPTIONS, function (DefineSourceSortOptionsEvent $event) use ($sources) {
+                if ($event->elementType !== Entry::class || ! str_contains($event->source, '/relatedTo:')) {
+                    return;
+                }
+                $parentKey = ElementHelper::findSource(Entry::class, $event->source)['sidebarRelationsParent'] ?? null;
+                if ($parentKey !== null) {
+                    $event->sortOptions = array_merge($event->sortOptions, $sources->getSourceSortOptions(Entry::class, $parentKey));
+                }
+            });
         });
+    }
+
+    private function applySectionSorts(array &$context): void
+    {
+        if ($context['elementType'] !== Entry::class || ! empty($context['keyPrefix'])) {
+            return;
+        }
+
+        // Customize sources has now applied its overrides. Craft's nested links can't
+        // reliably find the parent link to read its default and available options.
+        foreach ($context['sources'] as &$section) {
+            if (! isset($section['nested'])) {
+                continue;
+            }
+            foreach ($section['nested'] as &$child) {
+                if (! isset($child['sidebarRelationsParent'])) {
+                    continue;
+                }
+                $child['defaultSort'] = $section['defaultSort'] ?? null;
+                if (isset($context['sortOptions'])) {
+                    $child['data']['sort-opts'] ??= $context['sortOptions'];
+                } elseif (isset($context['baseSortOptions'])) {
+                    $child['data']['base-sort-opts'] ??= $context['baseSortOptions'];
+                }
+            }
+        }
     }
 
     private function addNestedSources(RegisterElementSourcesEvent $event): void
@@ -92,6 +136,7 @@ class SidebarRelations extends Module
                             : $id;
                         $nested[] = [
                             'key' => $childKey,
+                            'sidebarRelationsParent' => $key,
                             'label' => $title,
                             'sites' => [$siteId],
                             'criteria' => $criteria,
