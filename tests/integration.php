@@ -7,6 +7,7 @@ use craft\elements\User;
 use craft\enums\PropagationMethod;
 use craft\events\RegisterElementSourcesEvent;
 use craft\fieldlayoutelements\TitleField;
+use craft\helpers\ElementHelper;
 use craft\models\EntryType;
 use craft\models\Section;
 use craft\models\Section_SiteSettings;
@@ -131,7 +132,7 @@ if ($mode === 'guest') {
     $labels = array_column($children, 'label');
     expectValue($expected === $labels, 'Unexpected nested labels for '.$mode.': '.json_encode($labels));
     foreach ($children as $child) {
-        foreach (['data', 'defaultSort', 'structureId', 'structureEditable'] as $attribute) {
+        foreach (['data', 'defaultSort', 'structureId'] as $attribute) {
             expectValue($parent[$attribute] === $child[$attribute], "Lost parent $attribute");
         }
         $id = $child['criteria']['relatedTo'];
@@ -144,6 +145,12 @@ if ($mode === 'guest') {
     }
     if ($mode === 'admin') {
         expectValue(in_array(100, $limits, true), 'Default query limit missing');
+        // A filtered list can show Overview and both guides but omit their real parent, Guides.
+        expectValue(! empty(ElementHelper::findSource(Entry::class, $key)['structureEditable']), 'Full structure should allow admin reordering');
+        foreach ($children as $child) {
+            $filtered = ElementHelper::findSource(Entry::class, $key.'/'.$child['key']);
+            expectValue(isset($filtered['structureId']) && empty($filtered['structureEditable']), 'Filtered structure must show hierarchy without allowing moves');
+        }
         $entry = Entry::find()->id($children[0]['criteria']['relatedTo'])->one();
         $entry->title = 'A changed category';
         expectValue($elements->saveElement($entry), 'Cannot update cached relation');
